@@ -179,7 +179,8 @@ or the environment check fails.
 
 ## CI
 
-`.github/workflows/vrt.yml` runs nightly and on manual dispatch, on a
+`.github/workflows/vrt.yml` runs only on manual dispatch (the nightly schedule
+is disabled), on a
 Pixel 9 API 36 emulator and an iPhone 16 Pro iOS 26.5 simulator. Each job runs
 both suites on the same device. Built apps are cached by their source
 fingerprint.
