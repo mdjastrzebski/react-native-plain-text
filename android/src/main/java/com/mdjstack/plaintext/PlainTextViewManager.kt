@@ -347,16 +347,21 @@ class PlainTextViewManager : SimpleViewManager<PlainTextView>(),
     // EXPENSIVE for custom-styled text (docs/contributing/performance.md): the paint's
     // isSubpixelText/isLinearText push this onto Android's unhinted glyph path.
     // ~2.5% extra mount cost measured; see docs/contributing/performance.md.
-    val rawDesiredWidth =
-      if (widthMode != YogaMeasureMode.EXACTLY) {
-        ceil(Layout.getDesiredWidth(view.text, view.paint).toDouble()).toInt()
-      } else null
+    //
+    // So it only runs when its result can change the width, as in RN's own
+    // createLayout (facebook/react-native#59064). EXACTLY ignores it. AT_MOST skips it
+    // when the text wrapped at the full constraint, since then it can only lose
+    // to the constraint in the minOf below (see softWrapsAtFullWidth).
     val measuredWidth =
-      if (rawDesiredWidth != null) {
-        if (widthMode == YogaMeasureMode.AT_MOST) minOf(rawDesiredWidth, atMostPx(width))
-        else rawDesiredWidth
-      } else {
-        view.measuredWidth
+      when {
+        widthMode == YogaMeasureMode.EXACTLY -> view.measuredWidth
+        widthMode == YogaMeasureMode.AT_MOST && softWrapsAtFullWidth(view.layout, atMostPx(width)) ->
+          atMostPx(width)
+        else -> {
+          val desiredWidth = ceil(Layout.getDesiredWidth(view.text, view.paint).toDouble()).toInt()
+          if (widthMode == YogaMeasureMode.AT_MOST) minOf(desiredWidth, atMostPx(width))
+          else desiredWidth
+        }
       }
 
     // With ellipsizeMode "clip", Android leaves extra wrapped lines in the Layout
@@ -414,6 +419,33 @@ class PlainTextViewManager : SimpleViewManager<PlainTextView>(),
   // with the 0.01f epsilon RN's ParagraphShadowNode uses for the same float noise
   // (RN itself floors without it, so <Text> can wrap there too).
   private fun atMostPx(size: Float): Int = floor(size + 0.01f).toInt()
+
+  // Whether `layout`, laid out `maxWidth` wide, broke a line anywhere other than at
+  // a hard line break. Line breaking only wraps a paragraph whose content
+  // (trailing whitespace aside, which it lets hang) is wider than the layout.
+  // Layout.getDesiredWidth is the widest paragraph's full advance, trailing whitespace
+  // included, so it is then larger than `maxWidth` and minOf(desired, maxWidth)
+  // == maxWidth. This plays the role of RN's `boring != null` check: we have no
+  // BoringLayout result, but TextView.onMeasure already built this Layout.
+  //
+  // The `maxWidth` check matters because TextView sizes an AT_MOST layout from its
+  // own desired width, which can drift below Layout.getDesiredWidth (see above). A
+  // wrap in a narrower layout says nothing about the constraint. Any line separator,
+  // not just "\n", counts as a hard break, so if in doubt the full pass still runs.
+  private fun softWrapsAtFullWidth(layout: Layout?, maxWidth: Int): Boolean {
+    if (layout == null || layout.width < maxWidth) return false
+    val text = layout.text
+    for (line in 0 until layout.lineCount - 1) {
+      val end = layout.getLineEnd(line)
+      if (end <= 0 || end > text.length) return false
+      if (!isHardLineBreak(text[end - 1])) return true
+    }
+    return false
+  }
+
+  private fun isHardLineBreak(c: Char): Boolean =
+    c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C' || c == '\u0085' ||
+      c == ' ' || c == ' '
 
   private fun toMeasureSpec(size: Float, mode: YogaMeasureMode): Int {
     return when (mode) {
