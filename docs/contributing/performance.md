@@ -421,6 +421,13 @@ glyph-shaping path in `Layout.getDesiredWidth`, not the paint writes
 themselves. Accepted for now without chasing further; two untried,
 unmeasured follow-ups are in Open Opportunities below.
 
+That pass now runs less often. `PlainTextViewManager.measure()` skips it for
+`EXACTLY` widths, and for `AT_MOST` widths where the measuring view's own
+layout already soft-wrapped at the full constraint, because the result then
+always loses to the constraint. This mirrors RN's
+[#59064](https://github.com/facebook/react-native/pull/59064), which uses
+`BoringLayout` for the same proof. Not benchmarked here.
+
 ### Share and cache iOS font resolution (`ios/PlainTextFont.{h,mm}`)
 
 `RNPlainTextFontFromProps` in `RNPlainText.mm` and a hand-duplicated copy in

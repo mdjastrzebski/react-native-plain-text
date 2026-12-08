@@ -30,11 +30,15 @@ class PlainTextViewManagerMeasureTest {
     DisplayMetricsHolder.initDisplayMetricsIfNotInitialized(context)
   }
 
-  private fun measure(width: Float, widthMode: YogaMeasureMode): Long =
+  private fun measure(
+    width: Float,
+    widthMode: YogaMeasureMode,
+    text: String = "Hello world"
+  ): Long =
     PlainTextViewManager().measure(
       context,
       null,
-      JavaOnlyMap.of("text", "Hello world"),
+      JavaOnlyMap.of("text", text),
       null,
       width,
       widthMode,
@@ -67,5 +71,38 @@ class PlainTextViewManagerMeasureTest {
     val constrained = measure(constraint, YogaMeasureMode.AT_MOST)
 
     assertTrue(PixelUtil.toPixelFromDIP(YogaMeasureOutput.getWidth(constrained)) <= constraint + 0.01f)
+  }
+
+  private fun widthPx(output: Long): Float = PixelUtil.toPixelFromDIP(YogaMeasureOutput.getWidth(output))
+
+  // Text that soft-wraps at the constraint skips Layout.getDesiredWidth and reports
+  // the constraint itself, which is what minOf(desired, constraint) gives anyway.
+  @Test
+  fun reportsTheConstraintWhenTextSoftWraps() {
+    val text = "The quick brown fox jumps over the lazy dog again and again"
+    val intrinsic = widthPx(measure(0f, YogaMeasureMode.UNDEFINED, text))
+    val constraint = Math.round(intrinsic / 3f).toFloat()
+
+    val constrained = measure(constraint, YogaMeasureMode.AT_MOST, text)
+
+    assertEquals(constraint, widthPx(constrained), 0.5f)
+  }
+
+  // Lines broken only by hard breaks must not take the shortcut: the text is
+  // narrower than the constraint and keeps its own width.
+  @Test
+  fun keepsItsOwnWidthWhenOnlyHardBreaksSplitLines() {
+    for (separator in listOf("\n", "\u2028")) {
+      val text = "Hello${separator}world${separator}again"
+      val intrinsic = measure(0f, YogaMeasureMode.UNDEFINED, text)
+
+      val constrained = measure(widthPx(intrinsic) * 4f, YogaMeasureMode.AT_MOST, text)
+
+      assertEquals(
+        YogaMeasureOutput.getWidth(intrinsic),
+        YogaMeasureOutput.getWidth(constrained),
+        0f
+      )
+    }
   }
 }
